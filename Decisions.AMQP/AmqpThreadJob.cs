@@ -42,7 +42,11 @@ namespace Decisions.AmqpMessageQueue
         private bool UseLease => queueDefinition.UseClusterLease;
 
         /// <summary>Called when the queue (re)starts, e.g. after a credential update, so it reconnects without delay.</summary>
-        internal static void ResetRetryDelay(string queueId) => ConnectFailures.TryRemove(queueId, out _);
+        internal static void ResetRetryDelay(string queueId)
+        {
+            if (!string.IsNullOrEmpty(queueId))
+                ConnectFailures.TryRemove(queueId, out _);
+        }
 
         protected override void SetUp()
         {

@@ -21,6 +21,13 @@ namespace Decisions.AmqpMessageQueue
             BROKER_AZURE_SERVICE_BUS, BROKER_QPID, BROKER_SOLACE
         };
 
+        // --- Usage ---
+        public const string USAGE_BOTH = "Send and receive";
+        public const string USAGE_RECEIVE = "Receive only";
+        public const string USAGE_SEND = "Send only";
+
+        public static readonly string[] Usages = { USAGE_BOTH, USAGE_RECEIVE, USAGE_SEND };
+
         // --- Address types ---
         public const string ADDRESS_DEFAULT = "Broker Default";
         public const string ADDRESS_QUEUE = "Queue (each message goes to one consumer)";

@@ -253,6 +253,10 @@ namespace Decisions.AmqpMessageQueue
         public static AmqpReceiverHandle OpenReceiver(AmqpMessageQueue queue, string containerId, string linkName,
             int credit, string expressionOverride = null, ClosedCallback onClosed = null)
         {
+            if (!queue.CanReceive)
+                throw new InvalidOperationException(
+                    $"AMQP queue '{queue.DisplayName}' is set to '{AmqpOptions.USAGE_SEND}'. Change 'Used For' on the queue to receive with it.");
+
             Map filterSet = AmqpFilterBuilder.BuildFilterSet(queue, expressionOverride);
             var handle = new AmqpReceiverHandle();
             try

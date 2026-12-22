@@ -35,10 +35,57 @@ namespace Decisions.AmqpMessageQueue
 
         [ORMField]
         [WritableValue]
+        private string usage = AmqpOptions.USAGE_BOTH;
+
+        [DataMember]
+        [PropertyClassification(1, "Used For", "1 Definition")]
+        [SelectStringEditor(nameof(Usages))]
+        public string Usage
+        {
+            get { return string.IsNullOrEmpty(usage) ? AmqpOptions.USAGE_BOTH : usage; }
+            set
+            {
+                usage = value;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(CanReceive));
+                OnPropertyChanged(nameof(CanSend));
+                OnPropertyChanged(nameof(ShowPublishAddress));
+                OnPropertyChanged(nameof(ShowFilterOptions));
+                OnPropertyChanged(nameof(ShowServiceBusFilterNote));
+                OnPropertyChanged(nameof(ShowStream));
+                OnPropertyChanged(nameof(ShowStreamStartValue));
+                OnPropertyChanged(nameof(ShowFailureAction));
+                OnPropertyChanged(nameof(ShowDurableSubscription));
+                OnPropertyChanged(nameof(AddressNote));
+                OnFilterVisibilityChanged();
+            }
+        }
+
+        [PropertyHidden]
+        public string[] Usages => AmqpOptions.Usages;
+
+        /// <summary>False for a "Send only" queue: no receiver threads are started and the receive options are hidden.</summary>
+        [PropertyHidden]
+        public bool CanReceive => Usage != AmqpOptions.USAGE_SEND;
+
+        /// <summary>False for a "Receive only" queue: the send step and Push Message refuse to use it.</summary>
+        [PropertyHidden]
+        public bool CanSend => Usage != AmqpOptions.USAGE_RECEIVE;
+
+        [ReadonlyEditor]
+        [PropertyClassification(2, "Used For Info", "1 Definition")]
+        public string UsageNote
+        {
+            get => AmqpNotes.Usage;
+            set { }
+        }
+
+        [ORMField]
+        [WritableValue]
         private string brokerType = AmqpOptions.BROKER_GENERIC;
 
         [DataMember]
-        [PropertyClassification(1, "Broker Type", "1 Definition")]
+        [PropertyClassification(3, "Broker Type", "1 Definition")]
         [SelectStringEditor(nameof(BrokerTypes))]
         public string BrokerType
         {
@@ -52,6 +99,9 @@ namespace Decisions.AmqpMessageQueue
                 OnPropertyChanged(nameof(IsServiceBus));
                 OnPropertyChanged(nameof(IsRabbitMq));
                 OnPropertyChanged(nameof(ShowFilterOptions));
+                OnPropertyChanged(nameof(ShowServiceBusFilterNote));
+                OnPropertyChanged(nameof(ShowStream));
+                OnPropertyChanged(nameof(ShowStreamStartValue));
                 OnFilterVisibilityChanged();
             }
         }
@@ -60,7 +110,7 @@ namespace Decisions.AmqpMessageQueue
         public string[] BrokerTypes => AmqpOptions.BrokerTypes;
 
         [ReadonlyEditor]
-        [PropertyClassification(2, "Broker Info", "1 Definition")]
+        [PropertyClassification(4, "Broker Info", "1 Definition")]
         public string BrokerNote
         {
             get => AmqpNotes.GetBrokerNote(brokerType);
@@ -72,11 +122,21 @@ namespace Decisions.AmqpMessageQueue
         private string address;
 
         [DataMember]
-        [PropertyClassification(3, "Address (Receive From)", "1 Definition")]
+        [PropertyClassification(5, "Address", "1 Definition")]
         public string Address
         {
             get { return address; }
             set { address = value; OnPropertyChanged(); }
+        }
+
+        [ReadonlyEditor]
+        [PropertyClassification(6, "Address Info", "1 Definition")]
+        public string AddressNote
+        {
+            get => Usage == AmqpOptions.USAGE_SEND ? "The address the 'Send AMQP Message' step sends to."
+                : Usage == AmqpOptions.USAGE_RECEIVE ? "The address the queue handler receives from."
+                : "The address the queue handler receives from. The 'Send AMQP Message' step sends to it too, unless a Publish Address is set.";
+            set { }
         }
 
         [ORMField]
@@ -84,7 +144,7 @@ namespace Decisions.AmqpMessageQueue
         private string addressType = AmqpOptions.ADDRESS_DEFAULT;
 
         [DataMember]
-        [PropertyClassification(4, "Address Type", "1 Definition")]
+        [PropertyClassification(7, "Address Type", "1 Definition")]
         [SelectStringEditor(nameof(AddressTypes))]
         [BooleanPropertyHidden(nameof(ShowAddressType), false)]
         public string AddressType
@@ -106,7 +166,8 @@ namespace Decisions.AmqpMessageQueue
         private string publishAddress;
 
         [DataMember]
-        [PropertyClassification(5, "Publish Address (optional)", "1 Definition")]
+        [PropertyClassification(8, "Publish Address (optional)", "1 Definition")]
+        [BooleanPropertyHidden(nameof(ShowPublishAddress), false)]
         public string PublishAddress
         {
             get { return publishAddress; }
@@ -114,10 +175,11 @@ namespace Decisions.AmqpMessageQueue
         }
 
         [ReadonlyEditor]
-        [PropertyClassification(6, "Publish Address Info", "1 Definition")]
+        [PropertyClassification(9, "Publish Address Info", "1 Definition")]
+        [BooleanPropertyHidden(nameof(ShowPublishAddress), false)]
         public string PublishAddressNote
         {
-            get => "Where the 'Send AMQP Message' step sends to when it doesn't override the address. Leave empty to send to the receive address.";
+            get => "Fill in only if the 'Send AMQP Message' step should send to a different address than the one the queue handler receives from.";
             set { }
         }
 
@@ -125,7 +187,7 @@ namespace Decisions.AmqpMessageQueue
 
         [ReadonlyEditor]
         [PropertyClassification(1, "Filtering Not Supported", "2 Message Filter")]
-        [BooleanPropertyHidden(nameof(IsServiceBus), false)]
+        [BooleanPropertyHidden(nameof(ShowServiceBusFilterNote), false)]
         public string ServiceBusFilterNote
         {
             get => AmqpNotes.ServiceBusFilter;
@@ -260,7 +322,7 @@ namespace Decisions.AmqpMessageQueue
 
         [ReadonlyEditor]
         [PropertyClassification(1, "Stream Info", "3 RabbitMQ Stream")]
-        [BooleanPropertyHidden(nameof(IsRabbitMq), false)]
+        [BooleanPropertyHidden(nameof(ShowStream), false)]
         public string StreamNote
         {
             get => AmqpNotes.Stream;
@@ -274,7 +336,7 @@ namespace Decisions.AmqpMessageQueue
         [DataMember]
         [PropertyClassification(2, "Start Position", "3 RabbitMQ Stream")]
         [SelectStringEditor(nameof(StreamStartPositions))]
-        [BooleanPropertyHidden(nameof(IsRabbitMq), false)]
+        [BooleanPropertyHidden(nameof(ShowStream), false)]
         public string StreamStartPosition
         {
             get { return streamStartPosition; }
@@ -303,7 +365,7 @@ namespace Decisions.AmqpMessageQueue
 
         [DataMember]
         [PropertyClassification(4, "Bloom Filter Values (comma separated)", "3 RabbitMQ Stream")]
-        [BooleanPropertyHidden(nameof(IsRabbitMq), false)]
+        [BooleanPropertyHidden(nameof(ShowStream), false)]
         public string StreamFilterValues
         {
             get { return streamFilterValues; }
@@ -316,7 +378,7 @@ namespace Decisions.AmqpMessageQueue
 
         [DataMember]
         [PropertyClassification(5, "Also Receive Messages Without Filter Value", "3 RabbitMQ Stream")]
-        [BooleanPropertyHidden(nameof(IsRabbitMq), false)]
+        [BooleanPropertyHidden(nameof(ShowStream), false)]
         public bool StreamMatchUnfiltered
         {
             get { return streamMatchUnfiltered; }
@@ -327,6 +389,7 @@ namespace Decisions.AmqpMessageQueue
 
         [ReadonlyEditor]
         [PropertyClassification(1, "Consume Mode Info", "4 Receiving")]
+        [BooleanPropertyHidden(nameof(CanReceive), false)]
         public string ConsumeModeNote
         {
             get => AmqpNotes.ConsumeMode;
@@ -339,6 +402,7 @@ namespace Decisions.AmqpMessageQueue
 
         [DataMember]
         [PropertyClassification(2, "Consume Mode", "4 Receiving")]
+        [BooleanPropertyHidden(nameof(CanReceive), false)]
         [SelectStringEditor(nameof(ConsumeModes))]
         public string ConsumeMode
         {
@@ -358,6 +422,7 @@ namespace Decisions.AmqpMessageQueue
 
         [DataMember]
         [PropertyClassification(3, "Prefetch Count", "4 Receiving")]
+        [BooleanPropertyHidden(nameof(CanReceive), false)]
         public int PrefetchCount
         {
             get { return prefetchCount; }
@@ -366,6 +431,7 @@ namespace Decisions.AmqpMessageQueue
 
         [ReadonlyEditor]
         [PropertyClassification(4, "Prefetch Count Info", "4 Receiving")]
+        [BooleanPropertyHidden(nameof(CanReceive), false)]
         public string PrefetchNote
         {
             get => AmqpNotes.Prefetch;
@@ -378,11 +444,12 @@ namespace Decisions.AmqpMessageQueue
 
         [DataMember]
         [PropertyClassification(5, "Remove Message From Broker", "4 Receiving")]
+        [BooleanPropertyHidden(nameof(CanReceive), false)]
         [SelectStringEditor(nameof(AckModes))]
         public string AcknowledgementMode
         {
             get { return acknowledgementMode; }
-            set { acknowledgementMode = value; OnPropertyChanged(); OnPropertyChanged(nameof(AckAfterFlow)); }
+            set { acknowledgementMode = value; OnPropertyChanged(); OnPropertyChanged(nameof(AckAfterFlow)); OnPropertyChanged(nameof(ShowFailureAction)); }
         }
 
         [PropertyHidden]
@@ -393,6 +460,7 @@ namespace Decisions.AmqpMessageQueue
 
         [ReadonlyEditor]
         [PropertyClassification(6, "Remove Message Info", "4 Receiving")]
+        [BooleanPropertyHidden(nameof(CanReceive), false)]
         public string AcknowledgementNote
         {
             get => AmqpNotes.Acknowledgement;
@@ -406,7 +474,7 @@ namespace Decisions.AmqpMessageQueue
         [DataMember]
         [PropertyClassification(7, "On Flow Failure", "4 Receiving")]
         [SelectStringEditor(nameof(FailureActions))]
-        [BooleanPropertyHidden(nameof(AckAfterFlow), false)]
+        [BooleanPropertyHidden(nameof(ShowFailureAction), false)]
         public string FailureAction
         {
             get { return failureAction; }
@@ -418,7 +486,7 @@ namespace Decisions.AmqpMessageQueue
 
         [ReadonlyEditor]
         [PropertyClassification(8, "On Flow Failure Info", "4 Receiving")]
-        [BooleanPropertyHidden(nameof(AckAfterFlow), false)]
+        [BooleanPropertyHidden(nameof(ShowFailureAction), false)]
         public string FailureActionNote
         {
             get => AmqpNotes.FailureAction;
@@ -833,10 +901,23 @@ namespace Decisions.AmqpMessageQueue
         public bool IsTopic => ShowAddressType && addressType == AmqpOptions.ADDRESS_TOPIC;
 
         [PropertyHidden]
-        public bool ShowDurableSubscription => IsTopic;
+        public bool ShowDurableSubscription => IsTopic && CanReceive;
 
         [PropertyHidden]
-        public bool ShowFilterOptions => !IsServiceBus;
+        public bool ShowFilterOptions => !IsServiceBus && CanReceive;
+
+        [PropertyHidden]
+        public bool ShowServiceBusFilterNote => IsServiceBus && CanReceive;
+
+        [PropertyHidden]
+        public bool ShowStream => IsRabbitMq && CanReceive;
+
+        [PropertyHidden]
+        public bool ShowFailureAction => AckAfterFlow && CanReceive;
+
+        /// <summary>A separate publish address only makes sense when the queue both receives and sends.</summary>
+        [PropertyHidden]
+        public bool ShowPublishAddress => Usage == AmqpOptions.USAGE_BOTH;
 
         [PropertyHidden]
         public bool ShowRules => ShowFilterOptions && filterType == AmqpOptions.FILTER_RULES;
@@ -848,7 +929,7 @@ namespace Decisions.AmqpMessageQueue
         public bool ShowCustomFilters => ShowFilterOptions && filterType == AmqpOptions.FILTER_CUSTOM;
 
         [PropertyHidden]
-        public bool ShowStreamStartValue => IsRabbitMq &&
+        public bool ShowStreamStartValue => ShowStream &&
             (streamStartPosition == AmqpOptions.STREAM_OFFSET ||
              streamStartPosition == AmqpOptions.STREAM_TIMESTAMP ||
              streamStartPosition == AmqpOptions.STREAM_INTERVAL);
@@ -909,7 +990,7 @@ namespace Decisions.AmqpMessageQueue
 
         public int GetEffectivePort() => UseDefaultPort ? AmqpPorts.Default(UseTls) : Port;
 
-        public string GetPublishAddress() => string.IsNullOrWhiteSpace(PublishAddress) ? Address : PublishAddress;
+        public string GetPublishAddress() => !ShowPublishAddress || string.IsNullOrWhiteSpace(PublishAddress) ? Address : PublishAddress;
 
         /// <summary>A deleted queue that wasn't running has no impl to dispose, so close its sender connection here too.</summary>
         public override void AfterDelete()
@@ -925,7 +1006,7 @@ namespace Decisions.AmqpMessageQueue
             var issues = new List<ValidationIssue>();
 
             if (string.IsNullOrWhiteSpace(Address))
-                issues.Add(new ValidationIssue(this, "Address (Receive From) must be supplied", "", BreakLevel.Fatal, nameof(Address)));
+                issues.Add(new ValidationIssue(this, "Address must be supplied", "", BreakLevel.Fatal, nameof(Address)));
             else if (IsRabbitMq && !Address.StartsWith("/queues/"))
                 issues.Add(new ValidationIssue(this, "RabbitMQ 4.x receive addresses have the format '/queues/<queue name>'", "", BreakLevel.Warning, nameof(Address)));
 
@@ -935,7 +1016,7 @@ namespace Decisions.AmqpMessageQueue
             if (OverrideSettings && !UseDefaultPort && (Port < 1 || Port > 65535))
                 issues.Add(new ValidationIssue(this, "Port must be between 1 and 65535", "", BreakLevel.Fatal, nameof(Port)));
 
-            if (PrefetchCount < 1)
+            if (CanReceive && PrefetchCount < 1)
                 issues.Add(new ValidationIssue(this, "Prefetch Count must be at least 1", "", BreakLevel.Fatal, nameof(PrefetchCount)));
 
             if (OverrideCredentials)
@@ -947,7 +1028,7 @@ namespace Decisions.AmqpMessageQueue
                     issues.Add(new ValidationIssue(this, error, "", BreakLevel.Fatal));
             }
 
-            if (IsTopic)
+            if (IsTopic && CanReceive)
             {
                 bool durable = !string.IsNullOrWhiteSpace(DurableSubscriptionName);
                 if (!UseClusterLease && !(durable && SharedSubscription))
@@ -961,7 +1042,7 @@ namespace Decisions.AmqpMessageQueue
                     issues.Add(new ValidationIssue(this, "A durable subscription that is not shared only allows one receiver. Use 'One connection at a time'.", "", BreakLevel.Fatal, nameof(ConsumeMode)));
             }
 
-            if (!string.IsNullOrWhiteSpace(ContainerIdOverride) && !UseClusterLease)
+            if (CanReceive && !string.IsNullOrWhiteSpace(ContainerIdOverride) && !UseClusterLease)
                 issues.Add(new ValidationIssue(this,
                     "All receivers will use the same Container ID. Brokers such as ActiveMQ Classic reject a second connection with the same ID. " +
                     "Use 'One connection at a time' unless your broker allows duplicate container IDs.",

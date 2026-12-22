@@ -35,8 +35,7 @@ namespace Decisions.AmqpMessageQueue
         /// </summary>
         public static void Send(AmqpMessageQueue queue, string address, Func<Message> createMessage)
         {
-            if (string.IsNullOrWhiteSpace(address))
-                throw new InvalidOperationException($"AMQP queue '{queue.DisplayName}' has no address to send to.");
+            CheckCanSend(queue, address);
 
             Entry entry = Entries.GetOrAdd(GetKey(queue), _ => new Entry());
             TimeSpan timeout = TimeSpan.FromSeconds(Math.Max(1, AmqpConnectionHelper.GetConnectionSettings(queue).ConnectionTimeoutSeconds));
@@ -72,6 +71,28 @@ namespace Decisions.AmqpMessageQueue
                     }
                 }
             }
+        }
+
+        /// <summary>
+        /// Opens the queue's sender connection (if it isn't open) and attaches a sender to the address, without
+        /// sending anything. Throws with the broker's reason if the login or the attach is refused.
+        /// </summary>
+        public static void Verify(AmqpMessageQueue queue, string address)
+        {
+            CheckCanSend(queue, address);
+            Entry entry = Entries.GetOrAdd(GetKey(queue), _ => new Entry());
+            TimeSpan timeout = TimeSpan.FromSeconds(Math.Max(1, AmqpConnectionHelper.GetConnectionSettings(queue).ConnectionTimeoutSeconds));
+            lock (entry.Sync)
+                entry.GetConnection(queue).GetLink(queue, address, timeout);
+        }
+
+        private static void CheckCanSend(AmqpMessageQueue queue, string address)
+        {
+            if (!queue.CanSend)
+                throw new InvalidOperationException(
+                    $"AMQP queue '{queue.DisplayName}' is set to '{AmqpOptions.USAGE_RECEIVE}'. Change 'Used For' on the queue to send with it.");
+            if (string.IsNullOrWhiteSpace(address))
+                throw new InvalidOperationException($"AMQP queue '{queue.DisplayName}' has no address to send to.");
         }
 
         /// <summary>Closes the queue's sender connection, if any. The next send opens a new one.</summary>

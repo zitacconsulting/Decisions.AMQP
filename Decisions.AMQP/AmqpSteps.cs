@@ -59,13 +59,16 @@ namespace Decisions.AmqpMessageQueue
         {
             get
             {
-                var queues = AmqpConnectionHelper.GetQueues(Flow?.GetProjectId());
+                var queues = AmqpConnectionHelper.GetQueues(Flow?.GetProjectId()).Where(IsSelectable).ToArray();
                 return queues.Length == 0 ? new[] { NO_QUEUES } : queues.Select(q => q.DisplayName).ToArray();
             }
             set { }
         }
 
         protected virtual bool NeedsQueueSelection => !queueNameFromInput;
+
+        /// <summary>Which queues the step offers in its dropdown, based on the queue's 'Used For'.</summary>
+        protected virtual bool IsSelectable(AmqpMessageQueue queue) => true;
 
         protected void AddQueueNameInput(List<DataDescription> inputs)
         {
@@ -128,6 +131,8 @@ namespace Decisions.AmqpMessageQueue
         private const string OUTCOME_DONE = "Done";
         private const string OUTCOME_REPLY = "Reply Received";
         private const string OUTCOME_TIMEOUT = "Timeout";
+
+        protected override bool IsSelectable(AmqpMessageQueue queue) => queue.CanSend;
 
         [WritableValue]
         private string bodyFormat = AmqpOptions.BODY_AUTO;
@@ -245,6 +250,9 @@ namespace Decisions.AmqpMessageQueue
         public ResultData Run(StepStartData data)
         {
             AmqpMessageQueue queue = GetQueue(data);
+            if (!queue.CanSend)
+                throw new InvalidOperationException(
+                    $"AMQP queue '{queue.DisplayName}' is set to '{AmqpOptions.USAGE_RECEIVE}'. Change 'Used For' on the queue to send with it.");
             string address = GetInput<string>(data, INPUT_ADDRESS);
             if (string.IsNullOrWhiteSpace(address))
                 address = queue.GetPublishAddress();
@@ -377,6 +385,8 @@ namespace Decisions.AmqpMessageQueue
         private const string INPUT_FILTER = "Filter Expression Override";
         private const string OUTCOME_RECEIVED = "Message Received";
         private const string OUTCOME_NONE = "No Message";
+
+        protected override bool IsSelectable(AmqpMessageQueue queue) => queue.CanReceive;
 
         [ReadonlyEditor]
         [PropertyClassification(1, "Receive Info", "Settings")]

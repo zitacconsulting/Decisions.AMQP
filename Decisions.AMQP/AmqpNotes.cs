@@ -3,6 +3,12 @@ namespace Decisions.AmqpMessageQueue
     /// <summary>Help texts shown as read-only notes next to settings, queue and step properties.</summary>
     internal static class AmqpNotes
     {
+        public const string Usage =
+            "Send and receive: a queue handler receives from Address, and the 'Send AMQP Message' step can send.\n" +
+            "Receive only: only a queue handler (or the 'Receive AMQP Message' step) uses this queue. Sending to it from a step is refused.\n" +
+            "Send only: only the 'Send AMQP Message' step uses this queue. Nothing is received, the receive options are hidden, " +
+            "and 'Test' checks that Decisions can log in and is allowed to send to Address.";
+
         public const string VirtualHost =
             "Optional. Sent as the hostname in the AMQP open frame. RabbitMQ selects the virtual host from it: " +
             "use 'vhost:my-vhost' (leave empty for the default vhost '/'). Azure Service Bus and most other brokers " +

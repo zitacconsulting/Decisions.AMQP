@@ -22,6 +22,17 @@ namespace Decisions.AmqpMessageQueue
             AmqpThreadJob.ResetRetryDelay(queueDef.Id);
         }
 
+        /// <summary>A "Send only" queue has nothing to receive: don't start receiver threads (or look for a queue handler).</summary>
+        public override void Start()
+        {
+            if (!QueueDefinition.CanReceive)
+            {
+                Log.Info($"AMQP queue '{QueueDefinition.DisplayName}' is used for sending only. No receivers are started.");
+                return;
+            }
+            base.Start();
+        }
+
         public override MessageQueueMessage GetMessage(string handlerId, MessageFetchType messageFetchType, bool blockForMessage)
         {
             Log.Warn("GetMessage is not supported for AMQP queues - use a queue handler or the 'Receive AMQP Message' step");
@@ -37,6 +48,9 @@ namespace Decisions.AmqpMessageQueue
         /// <summary>Used by the queue's "Test" action: connects, attaches with the filters and reports the result.</summary>
         public override string GetAlternativeTestQueueResult()
         {
+            if (!QueueDefinition.CanReceive)
+                return TestSending();
+
             try
             {
                 string containerId = AmqpConnectionHelper.GetDefaultContainerId(QueueDefinition, "test-" + Guid.NewGuid().ToString("N"));
@@ -49,6 +63,25 @@ namespace Decisions.AmqpMessageQueue
                 if (keys.Length > 0)
                     result.Append($" Filters accepted by the broker: {string.Join(", ", keys)}.");
                 return result.ToString();
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, $"AMQP connection test failed for '{QueueDefinition.DisplayName}'");
+                return $"AMQP connection test failed for '{QueueDefinition.DisplayName}': {AmqpConnectionHelper.DescribeException(ex)}";
+            }
+        }
+
+        /// <summary>
+        /// "Test" on a "Send only" queue: logs in and attaches a sender to the address on the queue's sender connection,
+        /// without sending a message. The connection stays open for the sends that follow.
+        /// </summary>
+        private string TestSending()
+        {
+            string address = QueueDefinition.GetPublishAddress();
+            try
+            {
+                AmqpSenderPool.Verify(QueueDefinition, address);
+                return $"Connected to the AMQP broker and allowed to send to '{address}' for '{QueueDefinition.DisplayName}'. No message was sent.";
             }
             catch (Exception ex)
             {

@@ -72,7 +72,8 @@ The module bundles `Amqp.Net.dll` (AMQPNetLite 2.4.3), the same file the built-i
 1. **Connection settings**: **System > Settings > Message Queue Settings > AMQP Settings** (or the project's **Jobs & Events > Messaging > Settings**). Set the broker host, TLS, port and credentials.
 2. **Create a queue**: **Jobs & Events > Messaging > Queues > Add AMQP Queue**.
    - Choose the **Broker Type**. The help text then explains the address format and which filters that broker supports.
-   - Enter the **Address (Receive From)**, e.g. `orders` (Artemis/Classic/Qpid), `/queues/orders` (RabbitMQ), `my-topic/Subscriptions/decisions` (Service Bus).
+   - Choose what the queue is **Used For**: send and receive, receive only, or send only.
+   - Enter the **Address**, e.g. `orders` (Artemis/Classic/Qpid), `/queues/orders` (RabbitMQ), `my-topic/Subscriptions/decisions` (Service Bus).
    - Optionally add a **Message Filter**. Use **Test** on the queue to check that the broker accepts it.
 3. **Create a handler flow** and bind it as a **Queue Handler** to the queue. The flow receives the message body, the application properties as **Headers** and the AMQP properties as **Other Data** (see [Handler Flow Data](#handler-flow-data)).
 4. Messages start flowing as soon as the handler exists and the queue is enabled.
@@ -83,13 +84,21 @@ Queue properties are grouped in sections:
 
 | Section | What it holds |
 |---|---|
-| **1 Definition** | Broker type, receive address, address type (queue/topic), optional publish address |
+| **1 Definition** | What the queue is used for (send and receive, receive only, send only), broker type, address, address type (queue/topic), optional publish address when sending goes elsewhere |
 | **2 Message Filter** | Filter type, rules, expression, custom filters, generated filter preview, the "stop if broker ignores filter" safety check |
 | **3 RabbitMQ Stream** | Stream start position (first/last/next/offset/timestamp/age) and Bloom filter values. Only shown for RabbitMQ |
 | **4 Receiving** | Consume mode, prefetch, when to remove messages, what to do when the flow fails, durable/shared subscriptions |
 | **5 Connection** | Override the settings' host, TLS, port, virtual host, timeouts |
 | **6 Credentials** | Override the settings' authentication, username, password/token, client certificate. Shows when a flow last updated them |
 | **7 Advanced** | Container ID override, CBS token audience |
+
+**Used For** decides what the rest of the editor shows and what the queue does:
+
+| Used For | Behaviour |
+|---|---|
+| **Send and receive** (default) | A queue handler receives from **Address**. The Send step sends to **Publish Address**, or to **Address** when that is empty |
+| **Receive only** | Only a queue handler or the Receive step uses the queue. The Send step doesn't list it and sending through it is refused |
+| **Send only** | Only the Send step uses the queue, sending to **Address**. No receivers are started and no queue handler is needed. The filter, stream and receiving sections are hidden. **Test** logs in and attaches a sender to the address (no message is sent), so it checks the send permission instead of the receive permission |
 
 Every option has a help note in the editor. Settings can also be set with environment variables named `DECISIONS_AMQPQUEUE_<PROPERTY>`, for example `DECISIONS_AMQPQUEUE_SERVER`.
 
@@ -150,7 +159,7 @@ It can update the selected queue, a queue named at runtime, or **all AMQP queues
 All steps are under **Integration > AMQP**.
 
 ### Send AMQP Message
-Sends a message to the queue's **Publish Address** (or receive address), or to **Address Override**, and waits for the broker to accept it.
+Sends a message to the queue's **Publish Address** (or its **Address** when that is empty), or to **Address Override**, and waits for the broker to accept it.
 
 **Sender connection.** Each Decisions server keeps one open connection per AMQP queue definition for sending, with one sender link per target address. It is opened by the first send and reused by every later send (also by the built-in *Push Message* step and by parallel flows), so a message doesn't cost a new TCP/TLS handshake and broker login. The heartbeat keeps it open while nothing is sent. It is reopened only when:
 
