@@ -168,7 +168,11 @@ namespace Decisions.AmqpMessageQueue
                 if (!connect.Wait(timeout))
                 {
                     connect.ContinueWith(t => SafeClose(t.Result), TaskContinuationOptions.OnlyOnRanToCompletion);
-                    throw new TimeoutException($"Timed out after {timeout.TotalSeconds:0} seconds connecting to AMQP broker {host}:{port}.");
+                    // Seen on ActiveMQ Artemis: a login with a password/token of 5000+ characters gets no answer at all.
+                    string hint = (password?.Length ?? 0) > 4000
+                        ? $" The password or token is {password.Length} characters long; some brokers (e.g. ActiveMQ Artemis) don't answer a login that large."
+                        : "";
+                    throw new TimeoutException($"Timed out after {timeout.TotalSeconds:0} seconds connecting to AMQP broker {host}:{port}.{hint}");
                 }
             }
             catch (AggregateException ex)
@@ -376,33 +380,12 @@ namespace Decisions.AmqpMessageQueue
 
         // ---------------- Sending ----------------
 
-        /// <summary>Sends one message on a new connection, waiting for the broker to accept it.</summary>
-        public static void Send(AmqpMessageQueue queue, string address, Message message)
-        {
-            if (string.IsNullOrWhiteSpace(address))
-                throw new InvalidOperationException($"AMQP queue '{queue.DisplayName}' has no address to send to.");
-
-            Connection connection = Connect(queue, GetDefaultContainerId(queue, "send-" + Guid.NewGuid().ToString("N")));
-            try
-            {
-                var session = new Session(connection);
-                AuthorizeAddress(queue, session, address);
-                var sender = new SenderLink(session, "decisions-sender-" + Guid.NewGuid().ToString("N"), address);
-                try
-                {
-                    sender.Send(message, TimeSpan.FromSeconds(Math.Max(1, GetConnectionSettings(queue).ConnectionTimeoutSeconds)));
-                }
-                finally
-                {
-                    SafeClose(sender);
-                }
-                SafeClose(session);
-            }
-            finally
-            {
-                SafeClose(connection);
-            }
-        }
+        /// <summary>
+        /// Sends one message on the queue's shared sender connection (see <see cref="AmqpSenderPool"/>), waiting for
+        /// the broker to accept it. The connection is opened on the first send and reused by later sends.
+        /// </summary>
+        public static void Send(AmqpMessageQueue queue, string address, Func<Message> createMessage)
+            => AmqpSenderPool.Send(queue, address, createMessage);
 
         // ---------------- Helpers ----------------
 

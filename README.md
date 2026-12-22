@@ -47,7 +47,7 @@
 - Automatic reconnect when the connection or link is lost, with a growing delay between failed attempts (1, 2, 4 ... 60 seconds), so a broker that rejects the connection (for example expired credentials) isn't flooded. The delay resets when the queue is saved, resynced or gets new credentials
 
 ### Flow Steps
-- **Send AMQP Message**: application properties, message annotations, standard properties, priority, TTL, durability, and an optional wait for a reply (request/reply)
+- **Send AMQP Message**: sends on a connection that stays open and is reused (no reconnect per message); application properties, message annotations, standard properties, priority, TTL, durability, and an optional wait for a reply (request/reply)
 - **Receive AMQP Message**: wait for one message, with an optional filter override
 - **Update AMQP Queue Credentials**: rotate credentials and restart the queue on all servers
 - The built-in **Message Queues** steps (Enable, Disable, Pause, Resume, Resync, Shut Down, Test) also work with AMQP queues
@@ -140,6 +140,7 @@ It can update the selected queue, a queue named at runtime, or **all AMQP queues
 |---|---|
 | Username/password (any broker) | The password |
 | RabbitMQ with OAuth 2.0 | The access token (JWT). Username is ignored by RabbitMQ |
+| ActiveMQ Artemis with OAuth 2.0 (token as password) | The access token; username = client ID. Tested with tokens up to 4,000 characters. Artemis did not answer a login with a 5,000 character password (the connection times out) |
 | Azure Service Bus, Shared Access Policy | The key (username = policy name) |
 | Azure Service Bus / Event Hubs, Entra ID (CBS) | The access token (JWT); Token Type "JWT" |
 | Azure Service Bus, SAS token (CBS) | The full `SharedAccessSignature sr=...` token; Token Type "SAS" |
@@ -149,7 +150,17 @@ It can update the selected queue, a queue named at runtime, or **all AMQP queues
 All steps are under **Integration > AMQP**.
 
 ### Send AMQP Message
-Sends a message using the queue's connection, to its **Publish Address** (or receive address), or to **Address Override**.
+Sends a message to the queue's **Publish Address** (or receive address), or to **Address Override**, and waits for the broker to accept it.
+
+**Sender connection.** Each Decisions server keeps one open connection per AMQP queue definition for sending, with one sender link per target address. It is opened by the first send and reused by every later send (also by the built-in *Push Message* step and by parallel flows), so a message doesn't cost a new TCP/TLS handshake and broker login. The heartbeat keeps it open while nothing is sent. It is reopened only when:
+
+- the broker or the network closed it. The next send notices, reconnects and sends again (a send that failed because the connection was lost is repeated once, so in that rare case the broker can get the message twice; a timeout or a message the broker rejected is not repeated),
+- the queue's connection settings or credentials changed, for example a rotated token from **Update AMQP Queue Credentials**,
+- the queue was saved, resynced, shut down or deleted.
+
+With **Address Type** set to Queue or Topic on the queue definition, the sender declares that type to the broker, like the receiver does. This matters on ActiveMQ Artemis when the address doesn't exist yet: without a type Artemis auto-creates it as a topic, and accepts but drops messages sent to a topic without subscribers.
+
+The log category `AMQP` shows `Opened sender connection for queue ...` every time one is opened, which makes it easy to check that sends don't reconnect. **Wait For Reply** and **Receive AMQP Message** still use a connection of their own per call.
 
 | Input | Notes |
 |---|---|
@@ -195,7 +206,7 @@ Handler flows get the standard Decisions message queue inputs:
 ## Cluster Deployments
 
 - **All servers and threads** (default): every server opens as many receivers as the handler's **Active Flow Count**. Brokers share queue messages between them. The usual choice for queues.
-- **One connection at a time**: a database lease (`amqp_lease` table) makes sure only one receiver in the cluster is active. Standby threads take over within about a minute when it stops. Use it for ordered processing, or for a topic subscription that must process each message once (unless you use a shared durable subscription).
+- **One connection at a time**: a database lease (`amqp_lease` table) makes sure only one receiver in the cluster is active. Standby threads take over within about a minute when it stops. The lease is renewed in the background, also while a long handler flow runs. Use it for ordered processing, or for a topic subscription that must process each message once (unless you use a shared durable subscription).
 - Saving a queue, or updating its credentials, restarts it on every server.
 
 Each connection gets a unique container ID unless **Container ID Override** is set. A fixed ID is needed for non-shared durable subscriptions, and many brokers reject a second connection with the same ID, so combine it with "One connection at a time".

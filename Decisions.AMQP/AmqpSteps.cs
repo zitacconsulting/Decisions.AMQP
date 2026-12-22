@@ -270,7 +270,7 @@ namespace Decisions.AmqpMessageQueue
 
             if (!expectReply)
             {
-                AmqpConnectionHelper.Send(queue, address, AmqpMessageConverter.Build(outgoing));
+                AmqpConnectionHelper.Send(queue, address, () => AmqpMessageConverter.Build(outgoing));
                 Log.Debug($"[AMQP] Sent message {outgoing.MessageId} to '{address}' using queue '{queue.DisplayName}'");
                 return new ResultData(OUTCOME_DONE, new Dictionary<string, object> { { "Message ID", outgoing.MessageId } });
             }

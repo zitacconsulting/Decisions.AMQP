@@ -26,7 +26,8 @@ namespace Decisions.AmqpMessageQueue
 
         private string threadId;
         private bool isLeaseHolder;
-        private DateTime lastLeaseRenewal = DateTime.MinValue;
+        private Timer leaseTimer;
+        private volatile bool leaseLost;
         private AmqpReceiverHandle receiver;
         private volatile bool closing;
         private volatile string connectionLostReason;
@@ -57,7 +58,7 @@ namespace Decisions.AmqpMessageQueue
             isLeaseHolder = AmqpLeaseManager.AcquireLease(queueDefinition.Id, threadId);
             if (isLeaseHolder)
             {
-                lastLeaseRenewal = DateTime.UtcNow;
+                StartLeaseRenewal();
                 Connect();
             }
             else
@@ -77,7 +78,7 @@ namespace Decisions.AmqpMessageQueue
                 isLeaseHolder = AmqpLeaseManager.AcquireLease(queueDefinition.Id, threadId);
                 if (isLeaseHolder)
                 {
-                    lastLeaseRenewal = DateTime.UtcNow;
+                    StartLeaseRenewal();
                     Connect();
                     log.Info($"[AMQP] Thread {threadId} acquired the lease for queue '{queueDefinition.DisplayName}'");
                 }
@@ -88,16 +89,13 @@ namespace Decisions.AmqpMessageQueue
                 throw new InvalidOperationException(
                     $"[AMQP] Lost the connection for queue '{queueDefinition.DisplayName}': {connectionLostReason}. Decisions will restart this thread.");
 
-            if (UseLease && DateTime.UtcNow - lastLeaseRenewal >= LeaseRenewalInterval)
+            if (UseLease && leaseLost)
             {
-                if (!AmqpLeaseManager.AcquireLease(queueDefinition.Id, threadId))
-                {
-                    log.Warn($"[AMQP] Thread {threadId} lost the lease for queue '{queueDefinition.DisplayName}', going to standby");
-                    Disconnect();
-                    isLeaseHolder = false;
-                    return;
-                }
-                lastLeaseRenewal = DateTime.UtcNow;
+                log.Warn($"[AMQP] Thread {threadId} lost the lease for queue '{queueDefinition.DisplayName}', going to standby");
+                StopLeaseRenewal();
+                Disconnect();
+                isLeaseHolder = false;
+                return;
             }
 
             Message message = receiver.Link.Receive(ReceiveTimeout);
@@ -163,9 +161,46 @@ namespace Decisions.AmqpMessageQueue
 
         protected override void CleanUp()
         {
+            StopLeaseRenewal();
             Disconnect();
             if (UseLease && isLeaseHolder)
                 AmqpLeaseManager.ReleaseLease(queueDefinition.Id, threadId);
+        }
+
+        /// <summary>
+        /// Renews the lease on a timer instead of between messages, so a handler flow that runs longer than the
+        /// lease duration doesn't let another server take the queue over while this one is still processing.
+        /// </summary>
+        private void StartLeaseRenewal()
+        {
+            StopLeaseRenewal();
+            leaseLost = false;
+            leaseTimer = new Timer(_ =>
+            {
+                try
+                {
+                    if (!AmqpLeaseManager.AcquireLease(queueDefinition.Id, threadId))
+                        leaseLost = true;
+                }
+                catch (Exception ex)
+                {
+                    log.Warn($"[AMQP] Could not renew the lease for queue '{queueDefinition.DisplayName}': {ex.Message}");
+                }
+            }, null, LeaseRenewalInterval, LeaseRenewalInterval);
+        }
+
+        private void StopLeaseRenewal()
+        {
+            Timer timer = leaseTimer;
+            leaseTimer = null;
+            if (timer == null)
+                return;
+            // Wait for a renewal that is running right now, so it can't re-take the lease after CleanUp released it.
+            using (var done = new ManualResetEvent(false))
+            {
+                if (timer.Dispose(done))
+                    done.WaitOne(TimeSpan.FromSeconds(10));
+            }
         }
 
         private void Connect()

@@ -911,6 +911,13 @@ namespace Decisions.AmqpMessageQueue
 
         public string GetPublishAddress() => string.IsNullOrWhiteSpace(PublishAddress) ? Address : PublishAddress;
 
+        /// <summary>A deleted queue that wasn't running has no impl to dispose, so close its sender connection here too.</summary>
+        public override void AfterDelete()
+        {
+            AmqpSenderPool.Close(this);
+            base.AfterDelete();
+        }
+
         // ===================== Validation =====================
 
         public override ValidationIssue[] GetAdditionalValidationIssues()

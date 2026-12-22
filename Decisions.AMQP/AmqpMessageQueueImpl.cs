@@ -66,7 +66,17 @@ namespace Decisions.AmqpMessageQueue
                 BinaryBody = AmqpMessageConverter.UseBinaryBody(AmqpOptions.BODY_AUTO, QueueDefinition.BrokerType),
                 MessageId = id
             };
-            AmqpConnectionHelper.Send(QueueDefinition, QueueDefinition.GetPublishAddress(), AmqpMessageConverter.Build(outgoing));
+            AmqpConnectionHelper.Send(QueueDefinition, QueueDefinition.GetPublishAddress(), () => AmqpMessageConverter.Build(outgoing));
+        }
+
+        /// <summary>
+        /// Runs when the queue is shut down, restarted (save, resync, credential update) or deleted, on every server.
+        /// Also closes the sender connection, so the next send reconnects with the current settings.
+        /// </summary>
+        public override void Dispose()
+        {
+            AmqpSenderPool.Close(QueueDefinition);
+            base.Dispose();
         }
     }
 }
